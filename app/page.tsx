@@ -156,6 +156,22 @@ export default async function HomePage() {
             , a real-time log diagnostics CLI (pip + Homebrew)
           </li>
         </ul>
+        <p className="mt-8 text-base font-medium leading-normal text-[var(--color-text)]">
+          Certifications:
+        </p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-base leading-normal text-[var(--color-text)]">
+          <li>
+            <a
+              href="/certificates/aws-cloud-practitioner-essentials.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="home-inline-link"
+            >
+              AWS Cloud Practitioner Essentials
+            </a>
+            , AWS Training &amp; Certification (July 2026)
+          </li>
+        </ul>
       </div>
 
       <section className="mt-5 min-w-0 w-full">

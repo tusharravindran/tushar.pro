@@ -74,6 +74,7 @@ export function getStructuredData() {
           "Ruby on Rails",
           "Go",
           "React",
+          "Amazon Web Services",
           "System Design",
           "Web Development",
         ],
