@@ -129,11 +129,10 @@ const LZ = (() => {
   }
 
   // WinZip AES-CTR: 16-byte little-endian counter starting at 1. In place.
-  function winzipCtr(key, data) {
-    const w = expandKey256(key)
+  function winzipCtr(key, data, from = 0, to = data.length, w = expandKey256(key)) {
     const o = new Uint32Array(4)
-    const n = data.length
-    for (let off = 0, ctr = 1; off < n; off += 16, ctr++) {
+    const n = to
+    for (let off = from, ctr = from / 16 + 1; off < n; off += 16, ctr++) {
       const c = ctr >>> 0
       const hi = Math.floor(ctr / 0x100000000) >>> 0 // counter byte 4..7
       const bs = (x) => ((x & 255) << 24 | ((x >>> 8) & 255) << 16 | ((x >>> 16) & 255) << 8 | (x >>> 24)) >>> 0
@@ -146,13 +145,19 @@ const LZ = (() => {
 
   const enc = new TextEncoder()
 
-  async function aesEncryptEntry(pw, data) {
+  const CHUNK = 4 * 1048576 // multiple of 16; yield between chunks so the page stays responsive
+  async function aesEncryptEntry(pw, data, onPct) {
     const salt = crypto.getRandomValues(new Uint8Array(16))
     const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits'])
     const bits = new Uint8Array(await crypto.subtle.deriveBits(
       { name: 'PBKDF2', salt, iterations: 1000, hash: 'SHA-1' }, base, 66 * 8))
     const encKey = bits.slice(0, 32), macKey = bits.slice(32, 64), verify = bits.slice(64, 66)
-    const ct = winzipCtr(encKey, new Uint8Array(data))
+    const ct = data // encrypted in place: saves a full copy of the file in memory
+    const w = expandKey256(encKey)
+    for (let off = 0; off < ct.length; off += CHUNK) {
+      winzipCtr(null, ct, off, Math.min(ct.length, off + CHUNK), w)
+      if (onPct && ct.length > CHUNK) { onPct(Math.min(1, (off + CHUNK) / ct.length)); await new Promise((r) => setTimeout(r)) }
+    }
     const hk = await crypto.subtle.importKey('raw', macKey, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
     const mac = new Uint8Array(await crypto.subtle.sign('HMAC', hk, ct)).slice(0, 10)
     return [salt, verify, ct, mac]
@@ -254,7 +259,8 @@ const LZ = (() => {
       if (!isDir) {
         flags |= 1
         if (mode === 'aes') {
-          const [salt, ver, ct, mac] = await aesEncryptEntry(pw, e.data)
+          const [salt, ver, ct, mac] = await aesEncryptEntry(pw, e.data,
+            (f) => onProgress && onProgress(i, entries.length, f))
           body = [salt, ver, ct, mac]
           csize = e.csize + 28
           method = 99; crc = 0; need = 51
@@ -327,7 +333,7 @@ $('go').onclick = async () => {
     }
     if (entries.length > 65534) throw new Error('Too many files (over 65534).')
     baseName = single ? files[0].name.replace(/\.zip$/i, '') : (files.length === 1 ? files[0].name.replace(/\.[^.]*$/, '') : 'files')
-    const parts = await LZ.writeEncrypted(entries, pw, mode, (i, n) => say(`Encrypting ${i}/${n}…`))
+    const parts = await LZ.writeEncrypted(entries, pw, mode, (i, n, f) => say(f === undefined ? `Encrypting ${i}/${n}…` : `Encrypting ${i + 1}/${n}: ${Math.round(f * 100)}%`))
     const blob = new Blob(parts, { type: 'application/zip' })
     const name = `${baseName}-locked.zip`
     if (lastUrl) URL.revokeObjectURL(lastUrl)
